@@ -114,11 +114,24 @@ describe('predatory-journal-watch: posts', () => {
     expect(await redis.get(`bot:pjmod:handled:${post.id}`)).toBe('1');
   });
 
-  test('does not resolve the own permalink of a text post', async ({ runner, http, world, events }) => {
+  test('does not resolve the own permalink of a text post', async ({
+    runner,
+    http,
+    world,
+    events,
+  }) => {
     const calls = supabase(http, none);
-    const post = world.seedPost({ id: 't3_self', title: 'A paper', selftext: 'Just words.', author: 'alice' });
+    const post = world.seedPost({
+      id: 't3_self',
+      title: 'A paper',
+      selftext: 'Just words.',
+      author: 'alice',
+    });
     const event = events.postSubmit(post.id);
-    expect(event.post).toMatchObject({ isSelf: true, url: expect.stringContaining('/comments/self/') });
+    expect(event.post).toMatchObject({
+      isSelf: true,
+      url: expect.stringContaining('/comments/self/'),
+    });
     await runner.trigger('post-submit', event);
 
     expect(calls()).toHaveLength(0);
@@ -126,7 +139,10 @@ describe('predatory-journal-watch: posts', () => {
   });
 
   test('accepts a canonical matching permalink with slug and optional trailing slash', async ({
-    world, runner, http, events,
+    world,
+    runner,
+    http,
+    events,
   }) => {
     const calls = supabase(http, none);
     const post = world.seedPost({ id: 't3_self', title: 'A paper', author: 'alice' });
@@ -140,13 +156,18 @@ describe('predatory-journal-watch: posts', () => {
 
   test('preserves a Reddit link in selftext', async ({ runner, http }) => {
     const calls = supabase(http, none);
-    await runner.userPosts('alice', { title: 'A paper', selftext: 'See https://www.reddit.com/r/testsub/comments/other/' });
+    await runner.userPosts('alice', {
+      title: 'A paper',
+      selftext: 'See https://www.reddit.com/r/testsub/comments/other/',
+    });
     expect(calls()).toHaveLength(1);
     expect(calls()[0]?.json).toMatchObject({ hosts: ['reddit.com'], dois: [] });
   });
 
   test('still resolves actual DOI and publisher links in selftext without the permalink host', async ({
-    runner, http, world,
+    runner,
+    http,
+    world,
   }) => {
     const calls = supabase(http, found(HIJACK));
     const post = await runner.userPosts('alice', {
@@ -161,13 +182,41 @@ describe('predatory-journal-watch: posts', () => {
   for (const [name, override, hosts, dois] of [
     ['link post', { isSelf: false }, ['reddit.com'], []],
     ['crosspost', { crosspostParentId: 't3_other' }, ['reddit.com'], []],
-    ['other Reddit post', { url: 'https://www.reddit.com/r/testsub/comments/other/' }, ['reddit.com'], []],
+    [
+      'other Reddit post',
+      { url: 'https://www.reddit.com/r/testsub/comments/other/' },
+      ['reddit.com'],
+      [],
+    ],
     ['short Reddit link', { url: 'https://redd.it/other' }, ['redd.it'], []],
     ['external DOI', { url: 'https://doi.org/10.1234/abc.5' }, [], ['10.1234/abc.5']],
-    ['lookalike domain', { url: 'https://www.reddit.com.evil.example/r/testsub/comments/self/' }, ['reddit.com.evil.example'], []],
-    ['query with DOI', { url: 'https://www.reddit.com/r/testsub/comments/self/?ref=10.1234/abc.5' }, ['reddit.com'], ['10.1234/abc.5']],
-    ['encoded path mismatch', { url: 'https://www.reddit.com/r/testsub/comments/%73elf/' }, ['reddit.com'], []],
-    ['wrong post id', { url: 'https://www.reddit.com/r/testsub/comments/other/', permalink: '/r/testsub/comments/other/' }, ['reddit.com'], []],
+    [
+      'lookalike domain',
+      { url: 'https://www.reddit.com.evil.example/r/testsub/comments/self/' },
+      ['reddit.com.evil.example'],
+      [],
+    ],
+    [
+      'query with DOI',
+      { url: 'https://www.reddit.com/r/testsub/comments/self/?ref=10.1234/abc.5' },
+      ['reddit.com'],
+      ['10.1234/abc.5'],
+    ],
+    [
+      'encoded path mismatch',
+      { url: 'https://www.reddit.com/r/testsub/comments/%73elf/' },
+      ['reddit.com'],
+      [],
+    ],
+    [
+      'wrong post id',
+      {
+        url: 'https://www.reddit.com/r/testsub/comments/other/',
+        permalink: '/r/testsub/comments/other/',
+      },
+      ['reddit.com'],
+      [],
+    ],
     ['mismatched permalink', { permalink: '/r/testsub/comments/other/' }, ['reddit.com'], []],
   ] as const) {
     test(`preserves URL scanning for ${name}`, async ({ world, runner, http, events }) => {
@@ -183,10 +232,16 @@ describe('predatory-journal-watch: posts', () => {
   }
 
   test('does not suppress a permalink when self-post metadata is absent or malformed', async ({
-    world, runner, http, events,
+    world,
+    runner,
+    http,
+    events,
   }) => {
     const calls = supabase(http, none);
-    for (const [id, value] of [['t3_absent', undefined], ['t3_bad', 'true']] as const) {
+    for (const [id, value] of [
+      ['t3_absent', undefined],
+      ['t3_bad', 'true'],
+    ] as const) {
       const post = world.seedPost({ id, title: 'A paper', author: 'alice' });
       const event = events.postSubmit(post.id);
       if (!event.post) throw new Error('fixture missing post');
@@ -235,18 +290,19 @@ describe('predatory-journal-watch: posts', () => {
     expect(await redis.get(`bot:pjmod:handled:${post.id}`)).toBe('1');
   });
 
-  test('tolerates a trailing slash on supabaseUrl for resolve-doi', async ({
+  test('tolerates a trailing slash on supabaseUrl for resolve-doi and bot_logs', async ({
     runner,
     http,
     configure,
   }) => {
-    // Known gap: helpers/logger.ts does not strip it, so bot_logs goes to `//rest/v1/bot_logs`.
-    http.stub(SUPABASE, () => new Response(null, { status: 201 }), { path: '//rest/v1/bot_logs' });
     const calls = supabase(http, none);
     configure({ supabaseUrl: `https://${SUPABASE}/` });
     await runner.userPosts('alice', { title: 'x', selftext: 'https://x.example/' });
 
     expect(calls()).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(http.callsTo(SUPABASE).some((call) => call.path === '/rest/v1/bot_logs')).toBe(true);
+    });
   });
 
   test('uses the secondary Authorization value when the primary setting is empty', async ({
