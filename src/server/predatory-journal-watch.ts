@@ -63,8 +63,32 @@ export async function runOnPost(event: OnPostSubmitRequest): Promise<void> {
     contentId: post.id,
     authorName: event.author?.name,
     userId: event.author?.id,
-    text: [post.selftext, post.url].filter(Boolean).join('\n'),
+    text: [post.selftext, isOwnSelfPermalink(post) ? undefined : post.url].filter(Boolean).join('\n'),
   });
+}
+
+/** Suppress only redundant trigger metadata; an actual link in selftext is still scanned. */
+function isOwnSelfPermalink(post: NonNullable<OnPostSubmitRequest['post']>): boolean {
+  if (
+    post.isSelf !== true ||
+    post.crosspostParentId ||
+    typeof post.url !== 'string' ||
+    typeof post.permalink !== 'string'
+  ) return false;
+  // Compare literal canonical Reddit paths rather than normalizing arbitrary URLs.
+  // Leave query strings, fragments, unusual hosts and encoded paths for the normal scanner.
+  const absolutePath = (url: string): string | undefined =>
+    /^https?:\/\/(?:www\.)?reddit\.com(\/[^\s?#\\%]*)$/i.exec(url)?.[1];
+  const urlPath = absolutePath(post.url);
+  const permalinkPath = post.permalink.startsWith('/') ? post.permalink : absolutePath(post.permalink);
+  if (!urlPath || !permalinkPath) return false;
+  const match = /^\/r\/[a-z0-9_]+\/comments\/([a-z0-9]+)(?:\/[a-z0-9_-]+)?\/?$/i.exec(urlPath);
+  return (
+    match !== null &&
+    post.id === `t3_${match[1]}` &&
+    urlPath.replace(/\/$/, '') === permalinkPath.replace(/\/$/, '') &&
+    extractDois(post.url).length === 0
+  );
 }
 
 export async function runOnComment(event: OnCommentCreateRequest): Promise<void> {

@@ -73,7 +73,6 @@ describe('predatory-journal-watch: posts', () => {
       id: 't3_p1',
       title: 'A paper',
       selftext: 'Published at https://www.hijack.example/vol1/a.pdf and doi:10.1234/abc.5',
-      url: '', // see the permalink test below
     });
 
     expect(calls()).toHaveLength(1);
@@ -115,16 +114,90 @@ describe('predatory-journal-watch: posts', () => {
     expect(await redis.get(`bot:pjmod:handled:${post.id}`)).toBe('1');
   });
 
-  test('a self post also sends its reddit.com permalink host (one extra resolve-doi call)', async ({
-    runner,
-    http,
-  }) => {
-    // Reddit reports a self post's url as its own permalink, and runOnPost scans post.url,
-    // so a self post with no links still calls resolve-doi with hosts ['reddit.com'].
+  test('does not resolve the own permalink of a text post', async ({ runner, http, world, events }) => {
     const calls = supabase(http, none);
-    await runner.userPosts('alice', { title: 'A paper', selftext: 'Just words.' });
+    const post = world.seedPost({ id: 't3_self', title: 'A paper', selftext: 'Just words.', author: 'alice' });
+    const event = events.postSubmit(post.id);
+    expect(event.post).toMatchObject({ isSelf: true, url: expect.stringContaining('/comments/self/') });
+    await runner.trigger('post-submit', event);
 
+    expect(calls()).toHaveLength(0);
+    expect(await redis.get(`bot:pjmod:handled:${post.id}`)).toBe('1');
+  });
+
+  test('accepts a canonical matching permalink with slug and optional trailing slash', async ({
+    world, runner, http, events,
+  }) => {
+    const calls = supabase(http, none);
+    const post = world.seedPost({ id: 't3_self', title: 'A paper', author: 'alice' });
+    const event = events.postSubmit(post.id);
+    if (!event.post) throw new Error('fixture missing post');
+    event.post.url = 'https://reddit.com/r/testsub/comments/self/a_paper';
+    event.post.permalink = '/r/testsub/comments/self/a_paper/';
+    await runner.trigger('post-submit', event);
+    expect(calls()).toHaveLength(0);
+  });
+
+  test('preserves a Reddit link in selftext', async ({ runner, http }) => {
+    const calls = supabase(http, none);
+    await runner.userPosts('alice', { title: 'A paper', selftext: 'See https://www.reddit.com/r/testsub/comments/other/' });
+    expect(calls()).toHaveLength(1);
     expect(calls()[0]?.json).toMatchObject({ hosts: ['reddit.com'], dois: [] });
+  });
+
+  test('still resolves actual DOI and publisher links in selftext without the permalink host', async ({
+    runner, http, world,
+  }) => {
+    const calls = supabase(http, found(HIJACK));
+    const post = await runner.userPosts('alice', {
+      title: 'A paper',
+      selftext: 'doi:10.1234/abc.5 and https://hijack.example/p',
+    });
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]?.json).toMatchObject({ hosts: ['hijack.example'], dois: ['10.1234/abc.5'] });
+    expect(world.commentsOn(post.id)).toHaveLength(1);
+  });
+
+  for (const [name, override, hosts, dois] of [
+    ['link post', { isSelf: false }, ['reddit.com'], []],
+    ['crosspost', { crosspostParentId: 't3_other' }, ['reddit.com'], []],
+    ['other Reddit post', { url: 'https://www.reddit.com/r/testsub/comments/other/' }, ['reddit.com'], []],
+    ['short Reddit link', { url: 'https://redd.it/other' }, ['redd.it'], []],
+    ['external DOI', { url: 'https://doi.org/10.1234/abc.5' }, [], ['10.1234/abc.5']],
+    ['lookalike domain', { url: 'https://www.reddit.com.evil.example/r/testsub/comments/self/' }, ['reddit.com.evil.example'], []],
+    ['query with DOI', { url: 'https://www.reddit.com/r/testsub/comments/self/?ref=10.1234/abc.5' }, ['reddit.com'], ['10.1234/abc.5']],
+    ['encoded path mismatch', { url: 'https://www.reddit.com/r/testsub/comments/%73elf/' }, ['reddit.com'], []],
+    ['wrong post id', { url: 'https://www.reddit.com/r/testsub/comments/other/', permalink: '/r/testsub/comments/other/' }, ['reddit.com'], []],
+    ['mismatched permalink', { permalink: '/r/testsub/comments/other/' }, ['reddit.com'], []],
+  ] as const) {
+    test(`preserves URL scanning for ${name}`, async ({ world, runner, http, events }) => {
+      const calls = supabase(http, none);
+      const post = world.seedPost({ id: 't3_self', title: 'A paper', author: 'alice' });
+      const event = events.postSubmit(post.id);
+      if (!event.post) throw new Error('fixture missing post');
+      Object.assign(event.post, override);
+      await runner.trigger('post-submit', event);
+      expect(calls()).toHaveLength(1);
+      expect(calls()[0]?.json).toMatchObject({ hosts, dois });
+    });
+  }
+
+  test('does not suppress a permalink when self-post metadata is absent or malformed', async ({
+    world, runner, http, events,
+  }) => {
+    const calls = supabase(http, none);
+    for (const [id, value] of [['t3_absent', undefined], ['t3_bad', 'true']] as const) {
+      const post = world.seedPost({ id, title: 'A paper', author: 'alice' });
+      const event = events.postSubmit(post.id);
+      if (!event.post) throw new Error('fixture missing post');
+      Object.assign(event.post, { isSelf: value });
+      await runner.trigger('post-submit', event);
+    }
+    expect(calls()).toHaveLength(2);
+    expect(calls().map((call) => call.json)).toEqual([
+      expect.objectContaining({ hosts: ['reddit.com'] }),
+      expect.objectContaining({ hosts: ['reddit.com'] }),
+    ]);
   });
 
   test('marks posts with no watchlist hits as handled without commenting', async ({
