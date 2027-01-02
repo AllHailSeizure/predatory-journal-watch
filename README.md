@@ -6,6 +6,12 @@ The watchlist draws from [Beall's List](https://beallslist.net/) and the [Retrac
 
 Mods can limit checks to posts, edit the warning, and exempt specific publishers or domains. MDPI and Frontiers are exempt by default. There's also an option to match a DOI by publisher name when the domain doesn't match.
 
+## Fetch Domains
+
+The app requests [HTTP fetch permission](https://developers.reddit.com/docs/capabilities/server/http-fetch-policy#documentation-requirements) for this domain:
+
+- `eimdgqymjwfljtapnuyl.supabase.co` — The operator's Supabase backend receives extracted link hostnames and DOIs, the community's allowlist, and the publisher-name matching option to check the watchlist using the `resolve-doi` edge function. When a project URL and service key are configured, the app also mirrors operational logs to `bot_logs`; these can include Reddit item/user IDs, domains, and DOIs. DOI resolver and watchlist-source requests are made by the backend, not directly by the Reddit app.
+
 Built by AllHailSeizure.
 
 [Terms of Service](https://allhailseizure.github.io/predatory-journal-watch/terms/) · [Privacy Policy](https://allhailseizure.github.io/predatory-journal-watch/privacy/)
