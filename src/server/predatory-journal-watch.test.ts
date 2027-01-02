@@ -235,18 +235,19 @@ describe('predatory-journal-watch: posts', () => {
     expect(await redis.get(`bot:pjmod:handled:${post.id}`)).toBe('1');
   });
 
-  test('tolerates a trailing slash on supabaseUrl for resolve-doi', async ({
+  test('tolerates a trailing slash on supabaseUrl for resolve-doi and bot_logs', async ({
     runner,
     http,
     configure,
   }) => {
-    // Known gap: helpers/logger.ts does not strip it, so bot_logs goes to `//rest/v1/bot_logs`.
-    http.stub(SUPABASE, () => new Response(null, { status: 201 }), { path: '//rest/v1/bot_logs' });
     const calls = supabase(http, none);
     configure({ supabaseUrl: `https://${SUPABASE}/` });
     await runner.userPosts('alice', { title: 'x', selftext: 'https://x.example/' });
 
     expect(calls()).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(http.callsTo(SUPABASE).some((call) => call.path === '/rest/v1/bot_logs')).toBe(true);
+    });
   });
 
   test('uses the secondary Authorization value when the primary setting is empty', async ({
