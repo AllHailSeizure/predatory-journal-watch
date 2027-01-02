@@ -44,6 +44,16 @@ All server triggers, menus, forms, and scheduled jobs must be covered by Vitest 
 2. Make your changes and add/update tests in `src/server/*.test.ts`.
 3. Run `npm run check` and `npm run harness:check` to ensure CI will pass.
 4. Open a PR targeting `master`.
-5. **Releases are tag-triggered (`vX.Y.Z`) and require Nate's approval.** Do not push version tags or bump `package.json` versions inside feature PRs unless requested.
+5. **Releases require Nate's approval.** Do not bump versions inside feature PRs unless requested, push version tags to trigger publishing, or publish directly.
+
+### Releasing (manual)
+
+After Nate approves the release:
+
+1. Merge the version-bump PR into `master`. Keep `package.json` and both version entries in `package-lock.json` in sync with the intended strict three-part version (`X.Y.Z`).
+2. Verify CI has passed on the exact release commit on `master` and that the root `LICENSE` and `README.md` are non-empty.
+3. In [Actions → Release Devvit app](https://github.com/AllHailSeizure/predatory-journal-watch/actions/workflows/release.yml), select **Run workflow**, choose `master`, and enter the matching `vX.Y.Z` in the required `tag` input. Pushing a tag alone does not trigger this workflow.
+4. The [release workflow](.github/workflows/release.yml) invokes the [shared Devvit release workflow](https://github.com/AllHailSeizure/.github/blob/master/.github/workflows/devvit-release.yml). It checks the release gates, creates the tag (or validates that it already points to the release commit), reruns the full local check, verifies Devvit authentication, publishes with the configured `unlisted` visibility, verifies the published version, and creates a GitHub Release.
+5. Wait for the workflow to succeed; do not bypass a failed gate. `DEVVIT_AUTH_TOKEN` is supplied through the configured GitHub Actions secret, never committed, printed, or pasted into repository documentation or PRs.
 
 By contributing, you agree your contributions are licensed under the project's [MIT License](LICENSE).
